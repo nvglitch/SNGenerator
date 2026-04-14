@@ -116,11 +116,65 @@ class BoxConfigWidget(QWidget):
     def setup_ui(self):
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
-        
+
         # 尺寸信息
         title = QLabel(f"<b>尺寸:</b> {self.box.width:.1f} x {self.box.height:.1f} pt")
         title.setStyleSheet("color: #666; font-size: 11px;")
         layout.addWidget(title)
+
+        # 位置调节
+        position_group = QGroupBox("位置调节 (pt)")
+        position_layout = QVBoxLayout(position_group)
+
+        # X坐标（左右位置）
+        x_layout = QHBoxLayout()
+        x_layout.addWidget(QLabel("X (左):"))
+        self.x_spin = QDoubleSpinBox()
+        self.x_spin.setRange(0, 2000)
+        self.x_spin.setDecimals(1)
+        self.x_spin.setSingleStep(1)
+        self.x_spin.setValue(self.box.x0)
+        self.x_spin.valueChanged.connect(self.on_position_changed)
+        x_layout.addWidget(self.x_spin)
+        position_layout.addLayout(x_layout)
+
+        # Y坐标（上下位置）
+        y_layout = QHBoxLayout()
+        y_layout.addWidget(QLabel("Y (下):"))
+        self.y_spin = QDoubleSpinBox()
+        self.y_spin.setRange(0, 2000)
+        self.y_spin.setDecimals(1)
+        self.y_spin.setSingleStep(1)
+        self.y_spin.setValue(self.box.y0)
+        self.y_spin.valueChanged.connect(self.on_position_changed)
+        y_layout.addWidget(self.y_spin)
+        position_layout.addLayout(y_layout)
+
+        # 宽度调节
+        w_layout = QHBoxLayout()
+        w_layout.addWidget(QLabel("宽度:"))
+        self.w_spin = QDoubleSpinBox()
+        self.w_spin.setRange(10, 1000)
+        self.w_spin.setDecimals(1)
+        self.w_spin.setSingleStep(1)
+        self.w_spin.setValue(self.box.width)
+        self.w_spin.valueChanged.connect(self.on_position_changed)
+        w_layout.addWidget(self.w_spin)
+        position_layout.addLayout(w_layout)
+
+        # 高度调节
+        h_layout = QHBoxLayout()
+        h_layout.addWidget(QLabel("高度:"))
+        self.h_spin = QDoubleSpinBox()
+        self.h_spin.setRange(10, 1000)
+        self.h_spin.setDecimals(1)
+        self.h_spin.setSingleStep(1)
+        self.h_spin.setValue(self.box.height)
+        self.h_spin.valueChanged.connect(self.on_position_changed)
+        h_layout.addWidget(self.h_spin)
+        position_layout.addLayout(h_layout)
+
+        layout.addWidget(position_group)
         
         # CSV列绑定
         csv_layout = QHBoxLayout()
@@ -272,7 +326,23 @@ class BoxConfigWidget(QWidget):
         self.box.config.use_auto_font_size = self.check_auto_font.isChecked()
         self.font_size_spin.setEnabled(not self.check_auto_font.isChecked())
         self.config_changed.emit()
-    
+
+    def on_position_changed(self):
+        """位置或尺寸变更"""
+        # 获取新值
+        new_x = self.x_spin.value()
+        new_y = self.y_spin.value()
+        new_w = self.w_spin.value()
+        new_h = self.h_spin.value()
+
+        # 更新Box坐标
+        self.box.x0 = new_x
+        self.box.y0 = new_y
+        self.box.x1 = new_x + new_w
+        self.box.y1 = new_y + new_h
+
+        self.config_changed.emit()
+
     def on_config_changed(self):
         """配置变更时更新模型"""
         self.box.config.csv_column = self.csv_combo.currentData()
@@ -332,13 +402,14 @@ class AlignmentPanel(QWidget):
 
 class ControlPanel(QWidget):
     """控制面板主类 V2.1 - 自定义手风琴布局"""
-    
+
     pdf_load_requested = pyqtSignal()
     csv_load_requested = pyqtSignal()
     generate_requested = pyqtSignal()
     preview_requested = pyqtSignal()
     box_deleted = pyqtSignal(int)
     boxes_updated = pyqtSignal()  # 选区更新信号（用于重绘画布）
+    reset_requested = pyqtSignal()  # 恢复默认信号
     
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -385,6 +456,14 @@ class ControlPanel(QWidget):
         self.btn_generate.setStyleSheet("background-color: #2196F3; color: white; font-weight: bold;")
         self.btn_generate.clicked.connect(self.generate_requested.emit)
         exec_layout.addWidget(self.btn_generate)
+        
+        exec_layout.addSpacing(10)
+        
+        self.btn_reset = QPushButton("恢复默认")
+        self.btn_reset.setMinimumHeight(35)
+        self.btn_reset.setStyleSheet("background-color: #757575; color: white;")
+        self.btn_reset.clicked.connect(self.reset_requested.emit)
+        exec_layout.addWidget(self.btn_reset)
         
         main_layout.addWidget(exec_group)
         
@@ -537,8 +616,9 @@ class ControlPanel(QWidget):
             self.accordion_layout.insertWidget(self.accordion_layout.count() - 1, item)
     
     def on_box_config_changed(self):
-        """选区配置变更"""
-        pass
+        """选区配置变更（包括位置调节）"""
+        # 通知主窗口重绘画布（用于位置调节后的实时更新）
+        self.boxes_updated.emit()
     
     def on_delete_box(self, index: int):
         """删除选区"""

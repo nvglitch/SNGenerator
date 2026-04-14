@@ -14,7 +14,7 @@ from PyQt6.QtGui import QPixmap, QImage
 from gui.canvas_widget import PDFCanvas
 from gui.control_panel import ControlPanel
 from core.pdf_processor import PDFProcessor
-from core.csv_handler import CSVData
+from core.csv_handler import CSVData, CSVHandler
 from models.bounding_box import BoundingBox
 
 
@@ -111,6 +111,7 @@ class MainWindow(QMainWindow):
         self.control_panel.preview_requested.connect(self.preview)
         self.control_panel.box_deleted.connect(self.on_box_deleted)
         self.control_panel.boxes_updated.connect(self.on_boxes_updated)  # 选区更新时重绘画布
+        self.control_panel.reset_requested.connect(self.reset_application)  # 恢复默认
     
     def load_pdf(self):
         """加载PDF模板"""
@@ -165,10 +166,39 @@ class MainWindow(QMainWindow):
         self.update_canvas()
 
     def on_boxes_updated(self):
-        """选区更新回调（对齐同步后）"""
+        """选区更新回调（对齐同步后或位置调节后）"""
         self.boxes = self.control_panel.boxes
         self.canvas.set_boxes(self.boxes)
         self.update_canvas()
+
+    def reset_application(self):
+        """恢复默认 - 重置整个程序"""
+        reply = QMessageBox.question(
+            self, "确认", "确定要恢复默认吗？这将清除所有选区和配置！",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        # 关闭PDF
+        self.pdf_processor.close()
+
+        # 清空选区
+        self.boxes.clear()
+        self.control_panel.set_boxes(self.boxes)
+        self.canvas.set_boxes(self.boxes)
+
+        # 重置画布
+        self.canvas.set_page_size(0, 0)
+        self.canvas.set_pixmap(QPixmap())
+
+        # 重置CSV
+        self.control_panel.csv_handler = CSVHandler()
+        self.control_panel.update_csv_info()
+
+        # 重置状态
+        self.control_panel.set_status("已恢复默认")
+        QMessageBox.information(self, "完成", "程序已恢复默认状态")
 
     def update_canvas(self):
         """更新画布显示"""
