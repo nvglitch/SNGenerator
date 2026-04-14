@@ -207,9 +207,9 @@ class MainWindow(QMainWindow):
             return
         
         try:
-            # 生成第一页的预览（Debug模式显示选区框）
+            # 生成第一页的预览（不显示选区框）
             page_doc = self.pdf_processor.generate_label(
-                valid_boxes, csv_data, 0, 0, show_debug_boxes=True
+                valid_boxes, csv_data, 0, 0, show_debug_boxes=False
             )
             
             # 渲染为图像

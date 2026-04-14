@@ -1,22 +1,108 @@
 """
-控制面板 V2.0
-手风琴布局 + 多选框对齐同步
+控制面板 V2.1
+自定义手风琴布局 + 多选框对齐同步
 """
 from typing import Optional, List
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QLineEdit, QComboBox, QGroupBox, QRadioButton, QButtonGroup,
     QCheckBox, QFileDialog, QScrollArea, QFrame, QMessageBox,
-    QDoubleSpinBox, QProgressDialog, QToolBox
+    QDoubleSpinBox, QProgressDialog, QStackedWidget
 )
 from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QFont
 
 from models.bounding_box import BoundingBox, BarcodeType, LayoutType, AlignType
 from core.csv_handler import CSVHandler, CSVData
 
 
+class AccordionItem(QWidget):
+    """手风琴单项（自定义实现，支持全部折叠）"""
+    
+    toggled = pyqtSignal(int, bool)  # index, is_expanded
+    
+    def __init__(self, title: str, index: int, parent=None):
+        super().__init__(parent)
+        self.index = index
+        self.title = title
+        self.is_expanded = False
+        self.setup_ui()
+    
+    def setup_ui(self):
+        self.main_layout = QVBoxLayout(self)
+        self.main_layout.setSpacing(0)
+        self.main_layout.setContentsMargins(0, 2, 0, 2)
+        
+        # 标题按钮
+        self.header_btn = QPushButton(f"▶  {self.title}")
+        self.header_btn.setCheckable(True)
+        self.header_btn.setMinimumHeight(36)
+        self.header_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #f5f5f5;
+                border: 1px solid #ddd;
+                border-radius: 4px;
+                padding: 8px 12px;
+                text-align: left;
+                font-weight: bold;
+                color: #333;
+            }
+            QPushButton:hover {
+                background-color: #e8e8e8;
+            }
+            QPushButton:checked {
+                background-color: #2196F3;
+                color: white;
+                border-color: #1976D2;
+            }
+        """)
+        self.header_btn.clicked.connect(self.on_header_clicked)
+        self.main_layout.addWidget(self.header_btn)
+        
+        # 内容容器
+        self.content_container = QWidget()
+        self.content_container.setVisible(False)
+        self.content_layout = QVBoxLayout(self.content_container)
+        self.content_layout.setContentsMargins(8, 8, 8, 8)
+        self.content_layout.setSpacing(8)
+        
+        self.main_layout.addWidget(self.content_container)
+    
+    def on_header_clicked(self):
+        """标题点击事件"""
+        self.is_expanded = not self.is_expanded
+        self.update_state()
+        self.toggled.emit(self.index, self.is_expanded)
+    
+    def set_expanded(self, expanded: bool):
+        """设置展开状态"""
+        self.is_expanded = expanded
+        self.update_state()
+    
+    def update_state(self):
+        """更新UI状态"""
+        self.header_btn.setChecked(self.is_expanded)
+        self.content_container.setVisible(self.is_expanded)
+        
+        # 更新箭头方向
+        if self.is_expanded:
+            self.header_btn.setText(f"▼  {self.title}")
+        else:
+            self.header_btn.setText(f"▶  {self.title}")
+    
+    def set_content(self, widget: QWidget):
+        """设置内容控件"""
+        # 清除旧内容
+        while self.content_layout.count():
+            item = self.content_layout.takeAt(0)
+            if item.widget():
+                item.widget().setParent(None)
+        
+        self.content_layout.addWidget(widget)
+
+
 class BoxConfigWidget(QWidget):
-    """单个选区配置控件 (用于手风琴面板内)"""
+    """单个选区配置控件"""
     
     config_changed = pyqtSignal()
     delete_requested = pyqtSignal()
@@ -29,10 +115,11 @@ class BoxConfigWidget(QWidget):
     
     def setup_ui(self):
         layout = QVBoxLayout(self)
-        layout.setSpacing(8)
+        layout.setSpacing(10)
         
         # 尺寸信息
-        title = QLabel(f"<b>{self.box.name}</b> ({self.box.width:.1f} x {self.box.height:.1f} pt)")
+        title = QLabel(f"<b>尺寸:</b> {self.box.width:.1f} x {self.box.height:.1f} pt")
+        title.setStyleSheet("color: #666; font-size: 11px;")
         layout.addWidget(title)
         
         # CSV列绑定
@@ -244,7 +331,7 @@ class AlignmentPanel(QWidget):
 
 
 class ControlPanel(QWidget):
-    """控制面板主类 V2.0 - 手风琴布局"""
+    """控制面板主类 V2.1 - 自定义手风琴布局"""
     
     pdf_load_requested = pyqtSignal()
     csv_load_requested = pyqtSignal()
@@ -258,32 +345,30 @@ class ControlPanel(QWidget):
         self.csv_handler = CSVHandler()
         self.boxes: List[BoundingBox] = []
         self.current_box_index = -1
-        self.box_widgets: List[BoxConfigWidget] = []
+        self.accordion_items: List[AccordionItem] = []
         self.setup_ui()
     
     def setup_ui(self):
         main_layout = QVBoxLayout(self)
-        main_layout.setSpacing(10)
+        main_layout.setSpacing(5)
         
-        # 手风琴容器
-        self.toolbox = QToolBox()
+        # 手风琴容器（使用QScrollArea支持滚动）
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
         
-        # ====== 面板 1: 文件与全局设置 ======
-        self.file_panel = self._create_file_panel()
-        self.toolbox.addItem(self.file_panel, "文件与全局设置")
+        self.accordion_container = QWidget()
+        self.accordion_layout = QVBoxLayout(self.accordion_container)
+        self.accordion_layout.setSpacing(2)
+        self.accordion_layout.setContentsMargins(0, 0, 0, 0)
+        self.accordion_layout.addStretch()
         
-        # ====== 面板 2: 多选框对齐同步 ======
-        self.alignment_panel = AlignmentPanel()
-        self.alignment_panel.align_left_requested.connect(self.on_align_left)
-        self.alignment_panel.sync_width_requested.connect(self.on_sync_width)
-        self.alignment_panel.sync_height_requested.connect(self.on_sync_height)
-        self.toolbox.addItem(self.alignment_panel, "多选框对齐同步")
+        scroll.setWidget(self.accordion_container)
+        main_layout.addWidget(scroll, 1)
         
-        # ====== 动态面板: Box 配置 ======
-        # 这些面板会在有选区时动态添加
-        self.box_panels: List[QWidget] = []
-        
-        main_layout.addWidget(self.toolbox, 1)
+        # 初始化面板
+        self._init_panels()
         
         # 执行区
         exec_group = QGroupBox("执行")
@@ -308,10 +393,32 @@ class ControlPanel(QWidget):
         self.status_label.setStyleSheet("color: #666; font-size: 11px;")
         main_layout.addWidget(self.status_label)
     
+    def _init_panels(self):
+        """初始化面板"""
+        # 文件面板
+        self.file_panel = self._create_file_panel()
+        file_item = AccordionItem("文件与全局设置", 0)
+        file_item.set_content(self.file_panel)
+        file_item.toggled.connect(self.on_accordion_toggled)
+        self.accordion_items.append(file_item)
+        self.accordion_layout.insertWidget(0, file_item)
+        
+        # 对齐面板
+        self.alignment_panel = AlignmentPanel()
+        self.alignment_panel.align_left_requested.connect(self.on_align_left)
+        self.alignment_panel.sync_width_requested.connect(self.on_sync_width)
+        self.alignment_panel.sync_height_requested.connect(self.on_sync_height)
+        align_item = AccordionItem("多选框对齐同步", 1)
+        align_item.set_content(self.alignment_panel)
+        align_item.toggled.connect(self.on_accordion_toggled)
+        self.accordion_items.append(align_item)
+        self.accordion_layout.insertWidget(1, align_item)
+    
     def _create_file_panel(self) -> QWidget:
         """创建文件面板"""
         panel = QWidget()
         layout = QVBoxLayout(panel)
+        layout.setContentsMargins(5, 5, 5, 5)
         
         self.btn_load_pdf = QPushButton("加载 PDF 模板")
         self.btn_load_pdf.setMinimumHeight(35)
@@ -330,21 +437,13 @@ class ControlPanel(QWidget):
         layout.addStretch()
         return panel
     
-    def _create_box_panel(self, box: BoundingBox, index: int) -> QWidget:
-        """创建单个选区的配置面板"""
-        csv_columns = self.csv_handler.data.headers if self.csv_handler.data else []
-        
-        panel = QWidget()
-        layout = QVBoxLayout(panel)
-        
-        config_widget = BoxConfigWidget(box, csv_columns)
-        config_widget.config_changed.connect(self.on_box_config_changed)
-        config_widget.delete_requested.connect(lambda idx=index: self.on_delete_box(idx))
-        
-        self.box_widgets.append(config_widget)
-        layout.addWidget(config_widget)
-        
-        return panel
+    def on_accordion_toggled(self, index: int, is_expanded: bool):
+        """手风琴项切换事件"""
+        if is_expanded:
+            # 展开当前项，折叠其他项（可选：如果要支持多开，删除这行）
+            for i, item in enumerate(self.accordion_items):
+                if i != index:
+                    item.set_expanded(False)
     
     # ====== 对齐同步功能 ======
     
@@ -358,7 +457,6 @@ class ControlPanel(QWidget):
         anchor_x0 = anchor_box.x0
         
         for box in self.boxes[1:]:
-            # 平移 x0 到锚点位置，保持宽度不变
             width = box.width
             box.x0 = anchor_x0
             box.x1 = anchor_x0 + width
@@ -372,11 +470,8 @@ class ControlPanel(QWidget):
             QMessageBox.information(self, "提示", "至少需要 2 个选区才能同步")
             return
         
-        anchor_box = self.boxes[0]
-        anchor_width = anchor_box.width
-        
+        anchor_width = self.boxes[0].width
         for box in self.boxes[1:]:
-            # 调整 x1 使宽度与锚点相同
             box.x1 = box.x0 + anchor_width
         
         self.boxes_updated.emit()
@@ -388,11 +483,8 @@ class ControlPanel(QWidget):
             QMessageBox.information(self, "提示", "至少需要 2 个选区才能同步")
             return
         
-        anchor_box = self.boxes[0]
-        anchor_height = anchor_box.height
-        
+        anchor_height = self.boxes[0].height
         for box in self.boxes[1:]:
-            # 调整 y1 使高度与锚点相同
             box.y1 = box.y0 + anchor_height
         
         self.boxes_updated.emit()
@@ -424,19 +516,25 @@ class ControlPanel(QWidget):
     
     def update_box_panels(self):
         """更新选区面板"""
-        # 清除旧的选区面板
-        for widget in self.box_widgets:
-            widget.deleteLater()
-        self.box_widgets.clear()
-        
-        # 移除旧的选区面板 (从索引 2 开始，保留文件面板和对齐面板)
-        while self.toolbox.count() > 2:
-            self.toolbox.removeItem(2)
+        # 移除旧的选区面板（从索引2开始）
+        while len(self.accordion_items) > 2:
+            item = self.accordion_items.pop()
+            item.deleteLater()
         
         # 添加新的选区面板
+        csv_columns = self.csv_handler.data.headers if self.csv_handler.data else []
+        
         for i, box in enumerate(self.boxes):
-            panel = self._create_box_panel(box, i)
-            self.toolbox.addItem(panel, f"{box.name} 配置")
+            config_widget = BoxConfigWidget(box, csv_columns)
+            config_widget.config_changed.connect(self.on_box_config_changed)
+            config_widget.delete_requested.connect(lambda idx=i: self.on_delete_box(idx))
+            
+            item = AccordionItem(f"{box.name} 配置", i + 2)
+            item.set_content(config_widget)
+            item.toggled.connect(self.on_accordion_toggled)
+            
+            self.accordion_items.append(item)
+            self.accordion_layout.insertWidget(self.accordion_layout.count() - 1, item)
     
     def on_box_config_changed(self):
         """选区配置变更"""
@@ -459,8 +557,9 @@ class ControlPanel(QWidget):
         box.name = f"Box {len(self.boxes) + 1}"
         self.boxes.append(box)
         self.update_box_panels()
-        # 自动展开新添加的选区面板
-        self.toolbox.setCurrentIndex(self.toolbox.count() - 1)
+        # 展开新添加的选区面板
+        if len(self.accordion_items) > 2:
+            self.accordion_items[-1].set_expanded(True)
     
     def get_csv_data(self) -> Optional[CSVData]:
         """获取CSV数据"""
