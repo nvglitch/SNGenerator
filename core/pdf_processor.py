@@ -296,14 +296,42 @@ class PDFProcessor:
             if config.show_text:
                 text_y_pdf = page_height - text_y - font_size * 0.3  # 微调基线
                 text_point = fitz.Point(text_x, text_y_pdf)
-                
-                page.insert_text(
-                    text_point,
-                    text_content,
-                    fontsize=font_size,
-                    fontname="helv",
-                    color=(0, 0, 0)
-                )
+
+                # 使用自定义字体或默认字体
+                if config.font_file and os.path.exists(config.font_file):
+                    try:
+                        # 使用自定义字体文件
+                        font_buffer = open(config.font_file, "rb").read()
+                        font_ext = os.path.splitext(config.font_file)[1].lower()
+                        font_name = "customfont"
+
+                        # 嵌入字体
+                        page.insert_font(fontname=font_name, fontbuffer=font_buffer)
+
+                        page.insert_text(
+                            text_point,
+                            text_content,
+                            fontsize=font_size,
+                            fontname=font_name,
+                            color=(0, 0, 0)
+                        )
+                    except Exception as e:
+                        print(f"使用自定义字体失败: {e}，回退到默认字体")
+                        page.insert_text(
+                            text_point,
+                            text_content,
+                            fontsize=font_size,
+                            fontname="helv",
+                            color=(0, 0, 0)
+                        )
+                else:
+                    page.insert_text(
+                        text_point,
+                        text_content,
+                        fontsize=font_size,
+                        fontname="helv",
+                        color=(0, 0, 0)
+                    )
         
         return new_doc
     

@@ -25,6 +25,7 @@ class AppConfig:
     default_padding: float = 0.0        # 默认内边距改为0
     default_spacing: float = 0.75       # 默认间距改为0.75
     default_font_size: float = 0.0      # 0表示自动计算，否则使用固定字号
+    default_font_file: str = ""         # 自定义字体文件路径
     
     # 最近文件
     recent_pdf: str = ""

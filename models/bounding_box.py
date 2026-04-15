@@ -54,6 +54,7 @@ class BoxConfig:
     font_size: Optional[float] = None   # 字体大小(pt)，None表示自动
     font_family: str = "Arial"
     use_auto_font_size: bool = True     # 是否使用自动字号
+    font_file: str = ""                 # 自定义字体文件路径(.ttf/.otf)
     
     # 显示配置
     show_text: bool = True              # 是否显示文本

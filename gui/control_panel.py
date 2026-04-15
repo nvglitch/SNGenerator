@@ -2,6 +2,7 @@
 控制面板 V2.1
 自定义手风琴布局 + 多选框对齐同步
 """
+import os
 from typing import Optional, List
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
@@ -299,32 +300,87 @@ class BoxConfigWidget(QWidget):
         self.font_size_spin.setEnabled(not self.box.config.use_auto_font_size)
         font_size_layout.addWidget(self.font_size_spin)
         font_layout.addLayout(font_size_layout)
-        
+
         layout.addWidget(font_group)
-        
+
+        # 字体文件选择
+        font_file_group = QGroupBox("自定义字体")
+        font_file_layout = QVBoxLayout(font_file_group)
+
+        font_file_hlayout = QHBoxLayout()
+        self.font_file_label = QLabel("使用系统字体")
+        self.font_file_label.setStyleSheet("color: #666; font-size: 11px;")
+        self.font_file_label.setWordWrap(True)
+        font_file_hlayout.addWidget(self.font_file_label, stretch=1)
+
+        self.btn_select_font = QPushButton("选择字体...")
+        self.btn_select_font.setMaximumWidth(100)
+        self.btn_select_font.clicked.connect(self.on_select_font)
+        font_file_hlayout.addWidget(self.btn_select_font)
+
+        font_file_layout.addLayout(font_file_hlayout)
+
+        self.btn_clear_font = QPushButton("清除自定义字体")
+        self.btn_clear_font.setStyleSheet("color: #666;")
+        self.btn_clear_font.clicked.connect(self.on_clear_font)
+        self.btn_clear_font.setVisible(bool(self.box.config.font_file))
+        font_file_layout.addWidget(self.btn_clear_font)
+
+        layout.addWidget(font_file_group)
+
         # 显示选项
         self.check_show_barcode = QCheckBox("显示条码")
         self.check_show_barcode.setChecked(self.box.config.show_barcode)
         self.check_show_barcode.stateChanged.connect(self.on_config_changed)
         layout.addWidget(self.check_show_barcode)
-        
+
         self.check_show_text = QCheckBox("显示文本")
         self.check_show_text.setChecked(self.box.config.show_text)
         self.check_show_text.stateChanged.connect(self.on_config_changed)
         layout.addWidget(self.check_show_text)
-        
+
         # 删除按钮
         self.delete_btn = QPushButton("删除此选区")
         self.delete_btn.setStyleSheet("background-color: #ff6b6b; color: white;")
         self.delete_btn.clicked.connect(self.delete_requested.emit)
         layout.addWidget(self.delete_btn)
-        
+
         layout.addStretch()
     
     def on_auto_font_changed(self):
         """自动字号选项变更"""
         self.box.config.use_auto_font_size = self.check_auto_font.isChecked()
         self.font_size_spin.setEnabled(not self.check_auto_font.isChecked())
+        self.config_changed.emit()
+
+    def on_select_font(self):
+        """选择字体文件"""
+        # 默认打开系统字体目录
+        font_dir = r"C:\Windows\Fonts"
+        if not os.path.exists(font_dir):
+            font_dir = ""
+
+        filepath, _ = QFileDialog.getOpenFileName(
+            self, "选择字体文件", font_dir,
+            "字体文件 (*.ttf *.otf *.TTF *.OTF)"
+        )
+        if filepath:
+            self.box.config.font_file = filepath
+            # 显示文件名（截断）
+            font_name = os.path.basename(filepath)
+            if len(font_name) > 30:
+                font_name = font_name[:15] + "..." + font_name[-12:]
+            self.font_file_label.setText(f"字体: {font_name}")
+            self.font_file_label.setStyleSheet("color: #2196F3; font-size: 11px;")
+            self.btn_clear_font.setVisible(True)
+            self.config_changed.emit()
+
+    def on_clear_font(self):
+        """清除自定义字体"""
+        self.box.config.font_file = ""
+        self.font_file_label.setText("使用系统字体")
+        self.font_file_label.setStyleSheet("color: #666; font-size: 11px;")
+        self.btn_clear_font.setVisible(False)
         self.config_changed.emit()
 
     def on_position_changed(self):
